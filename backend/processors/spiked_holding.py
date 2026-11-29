@@ -60,6 +60,9 @@ SALE_NUMERIC_COLUMNS = [
     "debitcardpaid", "financedpaid", "checkpaid", "otherpaid",
 ]
 ACTIVATION_NUMERIC_COLUMNS = ["portptn", "reference", "reference1", "mrc"]
+# Never quoted in the portal export. Quoting `actdate` makes the SQL bulk
+# insert fail with a type mismatch.
+ACTIVATION_UNQUOTED_COLUMNS = {"actdate", "ported", "mrc"}
 
 
 def _read_csv_as_text(contents: bytes) -> tuple:
@@ -115,6 +118,22 @@ def _to_csv_bytes(df: pd.DataFrame, quoting: int, encoding: str) -> bytes:
     # The loader requires CRLF; pandas would otherwise write LF on Linux.
     df.to_csv(buf, index=False, quoting=quoting, lineterminator="\r\n", encoding=encoding)
     return buf.getvalue()
+
+
+def _to_activation_csv_bytes(df: pd.DataFrame, encoding: str) -> bytes:
+    """
+    Write the activation report in the portal export's own style: unquoted
+    header, every value quoted except ACTIVATION_UNQUOTED_COLUMNS, CRLF.
+    (The csv module can't choose quoting per column.)
+    """
+    def quote(val: str) -> str:
+        return '"' + val.replace('"', '""') + '"'
+
+    quoted = [col not in ACTIVATION_UNQUOTED_COLUMNS for col in df.columns]
+    lines = [",".join(df.columns)]
+    for row in df.itertuples(index=False, name=None):
+        lines.append(",".join(quote(v) if q else v for v, q in zip(row, quoted)))
+    return ("\r\n".join(lines) + "\r\n").encode(encoding)
 
 
 def process_sale(contents: bytes, filename: str, selected_date: str) -> tuple:
@@ -196,7 +215,8 @@ def process_activation(contents: bytes, filename: str, selected_date: str) -> tu
     4. Validate `actdate` — any non-blank value that isn't a valid date
        raises a ValueError naming the offending row(s).
     5. Trim trailing decimal zeros from numeric columns (45.00 -> 45).
-    6. Quote every field and write CRLF line endings.
+    6. Write CRLF line endings with the portal export's quoting: all values
+       quoted except actdate, ported and mrc; header unquoted.
     7. Return (csv_bytes, 'ActivationDetailReport_MMDDYYYY.csv', media_type, before, after).
     """
     df, encoding = _read_csv_as_text(contents)
@@ -228,4 +248,4 @@ def process_activation(contents: bytes, filename: str, selected_date: str) -> tu
 
     after_count = len(df.columns)
     output_filename = f"ActivationDetailReport_{_date_str(selected_date)}.csv"
-    return _to_csv_bytes(df, quoting=csv.QUOTE_ALL, encoding=encoding), output_filename, CSV_MEDIA_TYPE, before_count, after_count
+    return _to_activation_csv_bytes(df, encoding), output_filename, CSV_MEDIA_TYPE, before_count, after_count

@@ -169,7 +169,7 @@ SPIKED_HOLDING_STEPS = {
         "Reordered to the 32-column schema",
         "Validated actdate — fails with the row number(s) of any invalid dates",
         "Removed trailing .0 / .00 from numeric columns",
-        "Saved with all values quoted and CRLF line endings",
+        "Saved with portal-style quoting (actdate, ported, mrc unquoted) and CRLF line endings",
     ],
 }
 
