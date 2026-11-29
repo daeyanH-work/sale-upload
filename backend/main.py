@@ -158,14 +158,18 @@ SPIKED_HOLDING_STEPS = {
         "Removed commas from itmdesc",
         "Replaced non-numeric taxamount with 0",
         "Replaced non-numeric invno with 0",
-        "Validated adddate as a proper date (blank if invalid)",
+        "Formatted adddate as M/D/YYYY H:MM (blank if invalid)",
         "Replaced alphabetic cashpaid values with 0",
+        "Removed trailing .0 / .00 from numeric columns",
+        "Saved with CRLF line endings, quoting only where needed",
     ],
     "employee": ["No content changes — file renamed only"],
     "attendance": ["No content changes — file renamed only (dated 2 days earlier)"],
     "activation": [
         "Reordered to the 32-column schema",
         "Validated actdate — fails with the row number(s) of any invalid dates",
+        "Removed trailing .0 / .00 from numeric columns",
+        "Saved with all values quoted and CRLF line endings",
     ],
 }
 

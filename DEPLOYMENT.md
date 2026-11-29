@@ -39,6 +39,7 @@ Verify:
 
 ```bash
 docker compose ps
+curl http://localhost:5170/api/status      # {"status":"up", "uptime_seconds":..., ...}
 curl http://localhost:5170/api/health      # {"status":"ok"}
 ```
 
@@ -77,6 +78,8 @@ Edit `docker-compose.yml` (`"5170:5170"` → `"<new>:5170"`) and `docker compose
 - The app has no authentication. Put it behind a VPN/reverse proxy with auth if exposed to the internet.
 
 ## Troubleshooting
+
+- **nginx `host not found in upstream "backend"`:** the frontend must run in the same compose network as the backend (use `docker compose up`, not separate `docker run`). The nginx config resolves the backend lazily, so it no longer crashes at startup; if `/api` returns 502, check `docker compose ps` for the backend's health.
 
 - **Page loads but dropdown is empty / API errors:** `docker compose logs backend`.
 - **Can't connect from another machine:** check firewall/security group for 5170.
