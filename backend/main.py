@@ -144,10 +144,7 @@ CLIENT_STEPS = {
         "Kept Net Revenue in currency text form ($X.XX / ($X.XX) for negatives)",
     ],
     "ITM Wireless - (Via Ticket)": [
-        "Read the csv as comma-delimited data",
-        "Stripped whitespace from column names",
-        "Reordered to the 16-column schema (extra columns dropped)",
-        "Exported as xlsx covering month-to-date",
+        "No content changes — file renamed only (month-to-date filename)",
     ],
 }
 
@@ -269,11 +266,14 @@ async def upload_file(
         )
 
     # ── CSV output (default) ────────────────────────────────────────────
-    csv_buffer = StringIO()
-    processed_df.to_csv(csv_buffer, index=False)
-    csv_buffer.seek(0)
+    if raw_bytes is not None:
+        csv_data = raw_bytes
+    else:
+        csv_buffer = StringIO()
+        processed_df.to_csv(csv_buffer, index=False)
+        csv_data = csv_buffer.getvalue()
     return StreamingResponse(
-        iter([csv_buffer.getvalue()]),
+        iter([csv_data]),
         media_type="text/csv",
         headers=common_headers,
     )
