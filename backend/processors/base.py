@@ -44,6 +44,10 @@ CLIENT_HANDLERS = {
 }
 
 
+# Clients whose output must be byte-for-byte identical to the input
+RAW_PASSTHROUGH_CLIENTS = {"Marnics", "ITM Wireless - (Via Ticket)"}
+
+
 def _read_file(contents: bytes, filename: str) -> pd.DataFrame:
     """Read CSV or XLSX bytes into a DataFrame."""
     if filename.endswith(".csv"):
@@ -98,5 +102,5 @@ def process_file(
         safe_name = filename.rsplit(".", 1)[0]
         output_filename = f"{safe_name}_processed.csv"
 
-    raw_bytes = contents if client == "Marnics" else None
+    raw_bytes = contents if client in RAW_PASSTHROUGH_CLIENTS else None
     return processed_df, output_filename, before_count, raw_bytes

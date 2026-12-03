@@ -53,27 +53,87 @@ def _date_str(selected_date: str, offset_days: int = 0) -> str:
         return selected_date.replace("-", "")
 
 
-def _zero_if_not_numeric(series: pd.Series) -> pd.Series:
-    return pd.to_numeric(series, errors="coerce").fillna(0)
+# Numeric columns that must be written without a trailing ".0" / ".00"
+SALE_NUMERIC_COLUMNS = [
+    "qty", "price", "minprice", "cost", "discount", "realprice", "taxamount",
+    "pptax", "subtotal", "profit", "invno", "cashpaid", "creditcardpaid",
+    "debitcardpaid", "financedpaid", "checkpaid", "otherpaid",
+]
+ACTIVATION_NUMERIC_COLUMNS = ["portptn", "reference", "reference1", "mrc"]
+# Never quoted in the portal export. Quoting `actdate` makes the SQL bulk
+# insert fail with a type mismatch.
+ACTIVATION_UNQUOTED_COLUMNS = {"actdate", "ported", "mrc"}
 
 
-def _zero_if_alpha(series: pd.Series) -> pd.Series:
+def _read_csv_as_text(contents: bytes) -> tuple:
+    """
+    Read a CSV with every value kept as the exact text in the file. Letting
+    pandas guess types turns 135 into 135.0 and drops leading zeros.
+    Return (df, encoding) so the output can be written in the same encoding.
+    """
+    for encoding in ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            df = pd.read_csv(
+                BytesIO(contents), encoding=encoding, dtype=str, keep_default_na=False
+            )
+            return df, "utf-8" if encoding == "utf-8-sig" else encoding
+        except UnicodeDecodeError:
+            continue
+    raise ValueError("Could not decode CSV file. Try saving it as UTF-8.")
+
+
+def _trim_decimal_zeros(series: pd.Series) -> pd.Series:
+    """135.00 -> 135, 12.50 -> 12.5. Anything that isn't a decimal is untouched."""
     def fix(val):
-        if re.search(r"[A-Za-z]", str(val)):
-            return 0
+        if re.fullmatch(r"-?\d+\.\d+", val):
+            return val.rstrip("0").rstrip(".")
         return val
     return series.apply(fix)
 
 
-def _to_date_string(series: pd.Series) -> pd.Series:
-    """Parse to dates; invalid values become an empty string."""
-    return pd.to_datetime(series, errors="coerce").dt.strftime("%m/%d/%Y").fillna("")
+def _zero_if_not_numeric(series: pd.Series) -> pd.Series:
+    is_number = pd.to_numeric(series, errors="coerce").notna()
+    return series.where(is_number, "0")
 
 
-def _to_csv_bytes(df: pd.DataFrame, quoting: int = csv.QUOTE_MINIMAL) -> bytes:
+def _zero_if_alpha(series: pd.Series) -> pd.Series:
+    def fix(val):
+        if re.search(r"[A-Za-z]", val):
+            return "0"
+        return val
+    return series.apply(fix)
+
+
+def _to_datetime_string(series: pd.Series) -> pd.Series:
+    """Format as M/D/YYYY H:MM (no zero padding); invalid values become blank."""
+    parsed = pd.to_datetime(series, errors="coerce", format="mixed")
+    return parsed.apply(
+        lambda d: "" if pd.isna(d)
+        else f"{d.month}/{d.day}/{d.year} {d.hour}:{d.minute:02d}"
+    )
+
+
+def _to_csv_bytes(df: pd.DataFrame, quoting: int, encoding: str) -> bytes:
     buf = BytesIO()
-    df.to_csv(buf, index=False, quoting=quoting)
+    # The loader requires CRLF; pandas would otherwise write LF on Linux.
+    df.to_csv(buf, index=False, quoting=quoting, lineterminator="\r\n", encoding=encoding)
     return buf.getvalue()
+
+
+def _to_activation_csv_bytes(df: pd.DataFrame, encoding: str) -> bytes:
+    """
+    Write the activation report in the portal export's own style: unquoted
+    header, every value quoted except ACTIVATION_UNQUOTED_COLUMNS, CRLF.
+    (The csv module can't choose quoting per column.)
+    """
+    def quote(val: str) -> str:
+        return '"' + val.replace('"', '""') + '"'
+
+    quoted = [col not in ACTIVATION_UNQUOTED_COLUMNS for col in df.columns]
+    lines = [",".join(df.columns)]
+    for row in df.itertuples(index=False, name=None):
+        lines.append(",".join(quote(v) if q else v for v, q in zip(row, quoted)))
+    return ("\r\n".join(lines) + "\r\n").encode(encoding)
 
 
 def process_sale(contents: bytes, filename: str, selected_date: str) -> tuple:
@@ -86,16 +146,14 @@ def process_sale(contents: bytes, filename: str, selected_date: str) -> tuple:
     4. Remove commas from `itmdesc`.
     5. Replace non-numeric `taxamount` values with 0.
     6. Replace non-numeric `invno` values with 0.
-    7. Ensure `adddate` is a valid date (invalid -> blank).
+    7. Format `adddate` as M/D/YYYY H:MM (invalid -> blank).
     8. Replace `cashpaid` values containing letters with 0.
-    9. Quote every field in the output CSV (matching the source file's
-       style), instead of pandas' default of only quoting fields that
-       need it — the underlying values are unchanged either way.
-    10. Return (csv_bytes, 'SalesDetailReport_MMDDYYYY.csv', media_type, before, after).
+    9. Trim trailing decimal zeros from numeric columns (135.00 -> 135).
+    10. Write CRLF line endings, quoting only fields that need it.
+    11. Return (csv_bytes, 'SalesDetailReport_MMDDYYYY.csv', media_type, before, after).
     """
-    df = _read_file(contents, filename)
+    df, encoding = _read_csv_as_text(contents)
     before_count = len(df.columns)
-    df = df.copy()
 
     df.columns = [str(c).strip() for c in df.columns]
 
@@ -103,17 +161,19 @@ def process_sale(contents: bytes, filename: str, selected_date: str) -> tuple:
         if col not in df.columns:
             df[col] = ""
 
-    df = df[SALE_OUTPUT_COLUMNS]
+    df = df[SALE_OUTPUT_COLUMNS].copy()
 
-    df["itmdesc"] = df["itmdesc"].astype(str).str.replace(",", "", regex=False)
+    df["itmdesc"] = df["itmdesc"].str.replace(",", "", regex=False)
     df["taxamount"] = _zero_if_not_numeric(df["taxamount"])
     df["invno"] = _zero_if_not_numeric(df["invno"])
-    df["adddate"] = _to_date_string(df["adddate"])
+    df["adddate"] = _to_datetime_string(df["adddate"])
     df["cashpaid"] = _zero_if_alpha(df["cashpaid"])
+    for col in SALE_NUMERIC_COLUMNS:
+        df[col] = _trim_decimal_zeros(df[col])
 
     after_count = len(df.columns)
     output_filename = f"SalesDetailReport_{_date_str(selected_date)}.csv"
-    return _to_csv_bytes(df, quoting=csv.QUOTE_ALL), output_filename, CSV_MEDIA_TYPE, before_count, after_count
+    return _to_csv_bytes(df, quoting=csv.QUOTE_MINIMAL, encoding=encoding), output_filename, CSV_MEDIA_TYPE, before_count, after_count
 
 
 def process_employee(contents: bytes, filename: str, selected_date: str) -> tuple:
@@ -154,11 +214,13 @@ def process_activation(contents: bytes, filename: str, selected_date: str) -> tu
     3. Reorder to the exact 32-column schema.
     4. Validate `actdate` — any non-blank value that isn't a valid date
        raises a ValueError naming the offending row(s).
-    5. Return (csv_bytes, 'ActivationDetailReport_MMDDYYYY.csv', media_type, before, after).
+    5. Trim trailing decimal zeros from numeric columns (45.00 -> 45).
+    6. Write CRLF line endings with the portal export's quoting: all values
+       quoted except actdate, ported and mrc; header unquoted.
+    7. Return (csv_bytes, 'ActivationDetailReport_MMDDYYYY.csv', media_type, before, after).
     """
-    df = _read_file(contents, filename)
+    df, encoding = _read_csv_as_text(contents)
     before_count = len(df.columns)
-    df = df.copy()
 
     df.columns = [str(c).strip() for c in df.columns]
 
@@ -166,10 +228,10 @@ def process_activation(contents: bytes, filename: str, selected_date: str) -> tu
         if col not in df.columns:
             df[col] = ""
 
-    df = df[ACTIVATION_OUTPUT_COLUMNS]
+    df = df[ACTIVATION_OUTPUT_COLUMNS].copy()
 
-    parsed_actdate = pd.to_datetime(df["actdate"], errors="coerce")
-    is_blank = df["actdate"].isna() | (df["actdate"].astype(str).str.strip() == "")
+    parsed_actdate = pd.to_datetime(df["actdate"], errors="coerce", format="mixed")
+    is_blank = df["actdate"].str.strip() == ""
     invalid_mask = parsed_actdate.isna() & ~is_blank
     if invalid_mask.any():
         # +2: DataFrame index is 0-based and the header takes row 1 in the file
@@ -181,6 +243,9 @@ def process_activation(contents: bytes, filename: str, selected_date: str) -> tu
             "Activation Detail Report: invalid 'actdate' values — " + "; ".join(details)
         )
 
+    for col in ACTIVATION_NUMERIC_COLUMNS:
+        df[col] = _trim_decimal_zeros(df[col])
+
     after_count = len(df.columns)
     output_filename = f"ActivationDetailReport_{_date_str(selected_date)}.csv"
-    return _to_csv_bytes(df), output_filename, CSV_MEDIA_TYPE, before_count, after_count
+    return _to_activation_csv_bytes(df, encoding), output_filename, CSV_MEDIA_TYPE, before_count, after_count

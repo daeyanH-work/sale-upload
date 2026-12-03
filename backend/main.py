@@ -144,10 +144,7 @@ CLIENT_STEPS = {
         "Kept Net Revenue in currency text form ($X.XX / ($X.XX) for negatives)",
     ],
     "ITM Wireless - (Via Ticket)": [
-        "Read the csv as comma-delimited data",
-        "Stripped whitespace from column names",
-        "Reordered to the 16-column schema (extra columns dropped)",
-        "Exported as xlsx covering month-to-date",
+        "No content changes — file renamed only (month-to-date filename)",
     ],
 }
 
@@ -158,14 +155,18 @@ SPIKED_HOLDING_STEPS = {
         "Removed commas from itmdesc",
         "Replaced non-numeric taxamount with 0",
         "Replaced non-numeric invno with 0",
-        "Validated adddate as a proper date (blank if invalid)",
+        "Formatted adddate as M/D/YYYY H:MM (blank if invalid)",
         "Replaced alphabetic cashpaid values with 0",
+        "Removed trailing .0 / .00 from numeric columns",
+        "Saved with CRLF line endings, quoting only where needed",
     ],
     "employee": ["No content changes — file renamed only"],
     "attendance": ["No content changes — file renamed only (dated 2 days earlier)"],
     "activation": [
         "Reordered to the 32-column schema",
         "Validated actdate — fails with the row number(s) of any invalid dates",
+        "Removed trailing .0 / .00 from numeric columns",
+        "Saved with portal-style quoting (actdate, ported, mrc unquoted) and CRLF line endings",
     ],
 }
 
@@ -265,11 +266,14 @@ async def upload_file(
         )
 
     # ── CSV output (default) ────────────────────────────────────────────
-    csv_buffer = StringIO()
-    processed_df.to_csv(csv_buffer, index=False)
-    csv_buffer.seek(0)
+    if raw_bytes is not None:
+        csv_data = raw_bytes
+    else:
+        csv_buffer = StringIO()
+        processed_df.to_csv(csv_buffer, index=False)
+        csv_data = csv_buffer.getvalue()
     return StreamingResponse(
-        iter([csv_buffer.getvalue()]),
+        iter([csv_data]),
         media_type="text/csv",
         headers=common_headers,
     )
