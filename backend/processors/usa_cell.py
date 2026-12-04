@@ -59,6 +59,12 @@ OUTPUT_COLUMNS = [
 _EXEMPTION_SOURCE = "MS State EXEMPTION NUMBER - EXEMPTION REASON"
 
 
+def _plain_number(val: float) -> str:
+    """65.0 -> '65', 0.5 -> '0.5', -12.25 -> '-12.25'."""
+    text = f"{val:.10f}".rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0") else text
+
+
 def process(df: pd.DataFrame, selected_date: str) -> tuple:
     """
     USA Cell transformations:
@@ -69,9 +75,10 @@ def process(df: pd.DataFrame, selected_date: str) -> tuple:
         `MS State EXEMPTION NUMBER` and `MS State EXEMPTION REASON`.
     4.  Ensure all 37 output columns exist (add empty if missing).
     5.  Reorder to the exact 37-column schema.
-    6.  Convert Net Profit, Quantity, Total Product Coupons to numeric
-        (General cell format instead of Text).
-    7.  Return (df, 'Sales_Details_MMDDYYYY.csv').
+    6.  Convert Net Profit, Quantity, Total Product Coupons to plain
+        numbers (no $, no trailing .0 / .00).
+    7.  Format Date Created as M/D/YYYY H:MM (e.g. 12/1/2026 9:04).
+    8.  Return (df, 'Sales_Details_MMDDYYYY.csv').
     """
     df = df.copy()
 
@@ -106,15 +113,22 @@ def process(df: pd.DataFrame, selected_date: str) -> tuple:
             df[col] = ""
 
     # 5. Select and reorder to the exact 37-column schema
-    df = df[OUTPUT_COLUMNS]
+    df = df[OUTPUT_COLUMNS].copy()
 
-    # 6. Convert to numeric (General format instead of Text) — strip
-    #    currency symbols/thousands separators (e.g. "$65.00") first
+    # 6. Plain numbers — strip currency symbols/thousands separators
+    #    (e.g. "$65.00") and write without a trailing .0 (65, 0.5, 0)
     for col in ("Net Profit", "Quantity", "Total Product Coupons"):
         cleaned = df[col].astype(str).str.replace(r"[^0-9.\-]", "", regex=True)
-        df[col] = pd.to_numeric(cleaned, errors="coerce").fillna(0)
+        df[col] = pd.to_numeric(cleaned, errors="coerce").fillna(0).apply(_plain_number)
 
-    # 7. Build output filename: Sales_Details_MMDDYYYY
+    # 7. Date Created as M/D/YYYY H:MM, no zero padding (12/1/2026 9:04)
+    parsed = pd.to_datetime(df["Date Created"], errors="coerce", format="mixed")
+    df["Date Created"] = [
+        f"{d.month}/{d.day}/{d.year} {d.hour}:{d.minute:02d}" if pd.notna(d) else orig
+        for d, orig in zip(parsed, df["Date Created"])
+    ]
+
+    # 8. Build output filename: Sales_Details_MMDDYYYY
     try:
         dt = datetime.strptime(selected_date, "%Y-%m-%d")
         date_str = dt.strftime("%m%d%Y")
