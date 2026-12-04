@@ -1,5 +1,6 @@
 """Processor for Lets Go Wireless."""
 
+import re
 import pandas as pd
 from datetime import datetime
 
@@ -87,6 +88,19 @@ OUTPUT_COLUMNS = [
 # Columns where commas should be stripped
 _COMMA_CLEAN_COLS = ["Customer Name", "Model Number", "Device Type Description"]
 
+# ID columns pandas reads as float when the column has blanks
+# (3057906067 -> 3057906067.0); they must be written as whole numbers
+_WHOLE_NUMBER_COLS = ["Mobile Number", "Ban"]
+
+
+def _strip_dot_zero(val):
+    """3057906067.0 -> '3057906067'. Anything else is returned unchanged."""
+    if isinstance(val, float) and val.is_integer():
+        return str(int(val))
+    if isinstance(val, str) and re.fullmatch(r"-?\d+\.0+", val.strip()):
+        return val.strip().split(".")[0]
+    return val
+
 
 def process(df: pd.DataFrame, selected_date: str) -> tuple:
     """
@@ -100,6 +114,7 @@ def process(df: pd.DataFrame, selected_date: str) -> tuple:
     5.  Drop Internet Air and VGA Elite columns.
     6.  Replace nulls with 0.
     7.  Strip commas from Customer Name, Model Number, Device Type Description.
+    7b. Write Mobile Number and Ban without a trailing .0.
     8.  Ensure all 48 output columns exist (add as 0 if missing).
     9.  Reorder to exact 48-column schema.
     10. Return (df, 'SalesDetail_MMDDYYYY.csv').
@@ -140,6 +155,11 @@ def process(df: pd.DataFrame, selected_date: str) -> tuple:
         for col in _COMMA_CLEAN_COLS:
             if col in df.columns:
                 df[col] = df[col].astype(str).str.replace(",", "", regex=False)
+
+        # 7b. Mobile Number / Ban as whole numbers (no trailing .0)
+        for col in _WHOLE_NUMBER_COLS:
+            if col in df.columns:
+                df[col] = df[col].apply(_strip_dot_zero)
 
         # 8. Ensure every output column exists; add as 0 if missing
         for col in OUTPUT_COLUMNS:

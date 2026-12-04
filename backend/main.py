@@ -64,6 +64,7 @@ CLIENTS = [
 #    an LF file as a single row). pandas writes LF on the Linux server.
 CRLF_OUTPUT_CLIENTS = {
     "USA Cell - (Via Ticket)",
+    "Lets Go Wireless",
 }
 
 # ── Clients that only accept CSV uploads ───────────────────────────────
@@ -117,7 +118,9 @@ CLIENT_STEPS = {
         "Dropped Internet Air and VGA Elite columns",
         "Replaced nulls with 0",
         "Removed commas from Customer Name, Model Number, Device Type Description",
+        "Wrote Mobile Number and Ban without a trailing .0",
         "Reordered to the 48-column schema",
+        "Saved with CRLF line endings",
     ],
     "Evergreen Mobile - (Via Ticket)": [
         "Stripped whitespace from column names",
