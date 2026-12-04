@@ -48,12 +48,18 @@ CLIENT_HANDLERS = {
 RAW_PASSTHROUGH_CLIENTS = {"Marnics", "ITM Wireless - (Via Ticket)"}
 
 
-def _read_file(contents: bytes, filename: str) -> pd.DataFrame:
+# Clients whose CSV is read with every value kept as the exact text in the
+# file, so pandas doesn't turn 760339861 into 760339861.0
+TEXT_READ_CLIENTS = {"USA Cell - (Via Ticket)"}
+
+
+def _read_file(contents: bytes, filename: str, as_text: bool = False) -> pd.DataFrame:
     """Read CSV or XLSX bytes into a DataFrame."""
+    text_opts = {"dtype": str, "keep_default_na": False} if as_text else {}
     if filename.endswith(".csv"):
         for encoding in ("utf-8", "latin-1", "cp1252", "utf-8-sig"):
             try:
-                return pd.read_csv(BytesIO(contents), encoding=encoding)
+                return pd.read_csv(BytesIO(contents), encoding=encoding, **text_opts)
             except (UnicodeDecodeError, Exception):
                 continue
         raise ValueError("Could not decode CSV file. Try saving it as UTF-8.")
@@ -86,7 +92,7 @@ def process_file(
     raw_bytes is the original uploaded file bytes, unchanged, for clients
     whose output must be byte-for-byte identical to the input (e.g. Marnics).
     """
-    df = _read_file(contents, filename)
+    df = _read_file(contents, filename, as_text=client in TEXT_READ_CLIENTS)
     before_count = len(df.columns)  # capture original column count
 
     handler = CLIENT_HANDLERS.get(client)

@@ -60,6 +60,12 @@ CLIENTS = [
 ]
 
 
+# ── Clients whose CSV output must use CRLF line endings (the loader reads
+#    an LF file as a single row). pandas writes LF on the Linux server.
+CRLF_OUTPUT_CLIENTS = {
+    "USA Cell - (Via Ticket)",
+}
+
 # ── Clients that only accept CSV uploads ───────────────────────────────
 CSV_ONLY_CLIENTS = {
     "USA Cell - (Via Ticket)",
@@ -85,7 +91,9 @@ CLIENT_STEPS = {
         "Dropped 6 unwanted columns (Related Receipt #, Related Rep ATTUID, etc.)",
         "Split 'MS State EXEMPTION NUMBER - EXEMPTION REASON' into 2 columns",
         "Reordered to the 37-column schema",
-        "Converted Net Profit, Quantity, Total Product Coupons to numeric (General format)",
+        "Converted Net Profit, Quantity, Total Product Coupons to plain numbers (no .0)",
+        "Formatted Date Created as M/D/YYYY H:MM",
+        "Saved with CRLF line endings",
     ],
     "Smart Con (TS Mobility)": [
         "Stripped whitespace from column names",
@@ -270,7 +278,8 @@ async def upload_file(
         csv_data = raw_bytes
     else:
         csv_buffer = StringIO()
-        processed_df.to_csv(csv_buffer, index=False)
+        line_end = "\r\n" if client in CRLF_OUTPUT_CLIENTS else "\n"
+        processed_df.to_csv(csv_buffer, index=False, lineterminator=line_end)
         csv_data = csv_buffer.getvalue()
     return StreamingResponse(
         iter([csv_data]),
