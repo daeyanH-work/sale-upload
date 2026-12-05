@@ -31,7 +31,8 @@ def process(df: pd.DataFrame, selected_date: str) -> tuple:
     2. Ensure all 15 output columns exist (add empty if missing).
     3. Reorder to the exact 15-column schema.
     4. Remove commas from the Customer column.
-    5. Return (df, 'AtoZ Sales Transaction Details (MTD)- MMDDYYYY.csv').
+    5. Format Trans Date Time as M/D/YYYY H:MM (24-hour, no seconds).
+    6. Return (df, 'AtoZ Sales Transaction Details (MTD)- MMDDYYYY.csv').
     """
     df = df.copy()
 
@@ -44,12 +45,20 @@ def process(df: pd.DataFrame, selected_date: str) -> tuple:
             df[col] = ""
 
     # 3. Select and reorder to exact 15-column schema
-    df = df[OUTPUT_COLUMNS]
+    df = df[OUTPUT_COLUMNS].copy()
 
     # 4. Strip commas from Customer column
     df["Customer"] = df["Customer"].astype(str).str.replace(",", "", regex=False)
 
-    # 5. Build filename: AtoZ Sales Transaction Details (MTD)- MMDDYYYY.csv
+    # 5. Trans Date Time as M/D/YYYY H:MM, 24-hour, no seconds
+    #    (12/4/2026 7:36:46 PM -> 12/4/2026 19:36); unparseable values kept as-is
+    parsed = pd.to_datetime(df["Trans Date Time"], errors="coerce", format="mixed")
+    df["Trans Date Time"] = [
+        f"{d.month}/{d.day}/{d.year} {d.hour}:{d.minute:02d}" if pd.notna(d) else orig
+        for d, orig in zip(parsed, df["Trans Date Time"])
+    ]
+
+    # 6. Build filename: AtoZ Sales Transaction Details (MTD)- MMDDYYYY.csv
     try:
         dt = datetime.strptime(selected_date, "%Y-%m-%d")
         date_str = dt.strftime("%m%d%Y")

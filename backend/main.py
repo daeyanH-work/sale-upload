@@ -65,6 +65,7 @@ CLIENTS = [
 CRLF_OUTPUT_CLIENTS = {
     "USA Cell - (Via Ticket)",
     "Lets Go Wireless",
+    "AtoZ - (Via Ticket)",
 }
 
 # ── Clients that only accept CSV uploads ───────────────────────────────
@@ -138,6 +139,8 @@ CLIENT_STEPS = {
         "Stripped whitespace from column names",
         "Reordered to the 15-column schema",
         "Removed commas from the Customer column",
+        "Formatted Trans Date Time as M/D/YYYY H:MM (24-hour)",
+        "Saved with CRLF line endings",
     ],
     "MAA Wireless - (Via Ticket)": [
         "Stripped whitespace from column names",
